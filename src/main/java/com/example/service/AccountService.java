@@ -7,9 +7,10 @@ import com.example.entity.customer.Customer;
 import com.example.entity.transaction.Bank;
 import com.example.exception.AccountNotFoundException;
 import com.example.exception.CustomerNotFoundException;
-import com.example.repository.AccountRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
 
 //@ApplicationScoped
@@ -73,40 +74,38 @@ public class AccountService {
     @Inject
     CustomerService customerService;
 
+    @PersistenceContext
+    EntityManager em;
+
 
     @Transactional
     public AccountResponseDTO createAccount(AccountRequestDTO dto) {
-        Customer customer = customerService.getById(dto.getCustomerId());
-        if (customer == null) throw new CustomerNotFoundException();
+
+        Customer customer = em.find(Customer.class, dto.getCustomerId());
+        if (customer == null) {
+            throw new CustomerNotFoundException();
+        }
 
         String accountNumber = generateAccountNumber();
-        Account account = new Account();
-        account.setCustomer(customer);
-        account.setBalance(dto.getInitialBalance());
-        account.setAccountNumber(accountNumber);
 
+        em.createNativeQuery("""
+        INSERT INTO account (accountNumber, balance, customer_id)
+        VALUES (?, ?, ?)
+    """)
+                .setParameter(1, accountNumber)
+                .setParameter(2, dto.getInitialBalance())
+                .setParameter(3, customer.id)
+                .executeUpdate();
 
-        account.persist();
+        AccountResponseDTO res = new AccountResponseDTO();
+        res.setAccountNumber(accountNumber);
+        res.setAccountHolderName(customer.getFullName());
+        res.setBalance(dto.getInitialBalance());
 
-        AccountResponseDTO response = new AccountResponseDTO();
-        response.setAccountNumber(accountNumber);
-        response.setAccountHolderName(customer.getFullName());
-        response.setBalance(account.getBalance());
-
-        return response;
+        return res;
     }
 
-    public AccountResponseDTO getAccount(String accountNumber){
-        Account account = accountRepo.findByAccountNumber(accountNumber);
-        if(account == null){
-            throw new AccountNotFoundException(accountNumber);
-        }
-        AccountResponseDTO response = new AccountResponseDTO();
-        response.setAccountNumber(account.getAccountNumber());
-        response.setBalance(account.getBalance());
 
-        return response;
-    }
 
     private String generateAccountNumber() {
         String prefix = "BAHL";
